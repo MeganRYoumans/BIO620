@@ -1,0 +1,92 @@
+---
+title: "HW 11 ML"
+output:
+  word_document: default
+  html_document: default
+date: "2026-12-06"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Group effort with Alyssa, Emma, Caeden, Danielle and Laura 
+
+## We should consider species of birds that we want to include and also maybe the mass and size of the bird themselves outside of tarsus and hand wing. May also want to consider gender of the birds and maybe even location of the bird like whether or not it needs to fly a lot versus a little in it's environment. 
+
+```{r }
+library(tidyverse)
+library(corrplot)
+library(AICcmodavg)
+library(ggplot2)
+library(readr)
+library(readxl)
+birds <- read_excel('/Users/meganyoumans/Downloads/16586228/AVONET Supplementary dataset 1.xlsx', sheet = "AVONET1_BirdLife")
+
+birds 
+
+##tarsus length and hand wing length relationship in an 80:10:10 split 
+##80 % training data, 10% validataion, 10% final test
+
+birds$hand <- birds$`Hand-Wing.Index`
+birds$tarsus <- birds$Tarsus.Length
+birds <- birds[!is.na(birds$hand) & !is.na(birds$tarsus),]
+##keep only the variable rows 
+
+##Other considerations from Alyssa, species3, family3, order3 for how the birds are grouped versus other species to make sure we include only the species we want for the training data 
+
+##mine are 1 instead of 3 
+df <- birds %>% select(Species1, Family1, Order1, tarsus, hand)
+
+split <- sample(x = 1:3, size = nrow(df), replace = TRUE, prob =
+c(0.8,0.1,0.1))
+#assigns each row in the df to a group 1, 2, or 3. Replace = TRUE = df using probability weight
+
+training <- df[split == 1,] #80% (7,943 observations)
+validation <- df[split == 2,] #10% (997 observations)
+test <- df[split == 3,] #10% (1,053 observations)
+
+print(training, n = 50)
+print(validation, n = 50)
+print(test, n = 50)
+
+
+birds$hand <- birds$`Hand-Wing.Index`
+birds$tarsus <- birds$Tarsus.Length
+birds <- birds[!is.na(birds$hand) & !is.na(birds$tarsus),]
+df <- birds %>% select(Species1, Family1, Order1, tarsus, hand)
+
+##separate out the rares 
+df2 <- df %>% group_by(Order1) %>% mutate(count = n()) %>% ungroup() %>% mutate(group = if_else(count <10, "Rare", Order1))
+table(df2$group)["Rare"]
+## 36 rares 
+
+##train2 <- birds %>% filter(split == "train")
+##valid2 <- birds %>% filter(split == "valid")
+##test2 <- birds %>% filter(split == "test")
+
+##lmmod <- lm(hand ~ tarsus, data = train)
+## couldn't get this to work 
+
+
+
+```
+
+
+
+
+
+
+
+
+```{r plots}
+
+hist(birds$Mass)
+hist(birds$Tarsus.Length)
+hist(birds$`Hand-Wing.Index`)
+plot(tarsus ~ hand, data = birds)
+
+
+
+```
+

@@ -1,0 +1,455 @@
+---
+title: "Frog Presentation Project"
+output:
+  word_document: default
+  html_document: default
+date: "2026-11-30"
+---
+
+```{r frog paper}
+
+## Data set from paper McEwen et al. 2025 
+## https://datadryad.org/dataset/doi:10.5061/dryad.905qfttxx 
+
+library(tidyverse)
+library(mgcv)
+library(tidygam)
+library(ggplot2)
+library(patchwork)
+library(lme4)
+library(glmmTMB)
+library(DHARMa)
+library(mgcv)
+library(corrplot)
+
+behavior <- read.csv('/Users/meganyoumans/Desktop/Adelphi Coursework/Statistical Modeling/Assignments/HW 9/doi_10_5061_dryad_905qfttxx__v20250922/McEwen-etal-2025_BehaviourData.csv', stringsAsFactors = T)
+
+summary(behavior)
+str(behavior)
+
+
+##Set up factors
+behavior$FocalFrog <- as.factor(behavior$FocalFrog)
+behavior$TimeOfDay <- factor(behavior$TimeOfDay, levels = c("Morning", "Afternoon"))
+behavior$LightTmnt <- factor(behavior$LightTmnt, levels = c( "Light", "Dark"))
+behavior$Day <- factor(behavior$Day, levels = c(1,2))
+behavior$Round <- factor(behavior$Round) ##round frogs were tested on
+behavior$Batch <- factor(behavior$Batch) ##batch of frogs tested
+
+##Set up for frog behavior 
+
+entered <- subset(behavior, entry == 1) ##only frogs that entered the arena at all 
+frog <- behavior %>% distinct(behavior$FocalFrog, behavior$SVL, behavior$DorsalColJND, behavior$DorsalLumJND) ## one row per frog 
+nrow(frog) ##89 frogs after 1 duplicate removed 
+
+##check for any remaining duplicates 
+print(behavior %>% dplyr::count(FocalFrog, Day, Round) %>% dplyr::filter(n>1))
+## Zap_162 day 1 round 2 had a duplicate 
+
+##Duplicate removed 
+
+
+```
+
+## Hypothesis - Study looked at whether or not larger frog mimics were more bold than the smaller but actually toxic frogs they copy. We want to look at whether or not the frogs become more bold as they become more comfortable with the testing environment and whether or not there is repeated preference by certain frogs personality wise through the study. 
+## Frogs will become bolder over time as they get used to the environment, regardless of mimic or toxic. Larger frogs were more hesistant but certain individuals might be more bold over time than others. 
+
+## Certain frogs will generally be more bold or less bold due to their personality
+
+## Variables 
+
+## $ FocalFrog      : Categorical individual frogs
+## $ vids           : Categorical video of the frogs
+## $ Batch          : Categorical testing conditions of the arena shared by groups of frogs
+## $ Day            : Categorical  
+## $ Round          : Categorical
+## $ TimeOfDay      : Categorical morning afternoon ##had to change from AM PM  
+## $ LightTmnt      : Categorical Light Dark 
+## $ SVL            : Numerical (continuous?)
+## $ Behavior       : Categorical (yes no?)
+## $ entry          : Binomial (yes no)
+## $ EntryLatency   : Numerical
+## $ cross_square   : Count of squares crossed
+## $ jump           : Count of jumps
+## $ climb          : Count of climb
+## $ TimeInArena    : Numerical
+## $ TimeClimbing   : Numerical
+## $ TimeTerrestrial: Numerical
+## $ MinsTerrestrial: Numerical
+## $ SPMT           : Numerical sq per min
+## $ JPMT           : Numerical jump per min
+## $ DorsalColJND   : Numerical frog color
+## $ DorsalLumJND   : Numerical frog color
+
+
+## Response, predictors, covariates 
+
+## Predictor would be "Day" to look at frogs entering the arena, responses would be whether or not they entered "Entry" and "EntryLatency" for how long they took to enter. (Boldness to enter the arena). We would also be looking at the entry periods over time for response, each frog was tested four times so we would be looking if they became more comfortable with the testing arena (1|Focal Frog)
+
+## Covariates would be the light of the arena "LightTmnt" and time of day "Time of Day" 
+## Another covariate will be the size of the frog "SVL" since size affected entry in the paper study (larger frogs were still more hesitant to enter than smaller frogs)
+
+
+```{r frog tables}
+
+##Tables for categorical values
+
+table(behavior$Day, behavior$entry) ## 148 frogs entered day 1, 151 frogs entered day 2
+prop.table(table(behavior$Day, behavior$entry), margin=1) ## day 1 had entry 84%, day 2 had entry 86%
+table(behavior$Day, behavior$Batch)
+table(behavior$Day, behavior$TimeOfDay, behavior$LightTmnt) ## relatively even spread
+
+## summary(behavior$TimeOfDay) had to fix this from all NA's, had to fix my clean data subset typed wrong and change am/pm to morning/afternoon 
+
+table(behavior$FocalFrog) ## almost every frog had 4 trials in the arena 
+table(behavior$Round, behavior$TimeOfDay) ## day 1 was morning testing day 2 was afternoon testing 
+table(behavior$entry, behavior$TimeOfDay) ## 160 frogs entered in the morning, 139 frogs entered in the afternoon
+table(behavior$LightTmnt, behavior$TimeOfDay) ## relatively even spread
+table(behavior$LightTmnt, behavior$entry) ##155 frogs entered in light, 144 frogs entered in dark
+table(behavior$Round, behavior$LightTmnt, behavior$entry) 
+table(behavior$Batch, behavior$Round, behavior$entry)
+
+## Balanced? 
+
+## Day 1 and Day 2 have similar trial amounts (176 and 175) so they tested the frogs the same amount of times both days. Light treatment to time of day was also a relatively similar even spread between morning and afternoon and whether or not it was light or dark - all had around 87-98 tests done. All frogs were tested around 4 times with only a few getting 3 or less. Sample size was 90 frogs which were captured from the wild, maybe 100 would have been better or of course more frogs overall would be better. Test being only 2 days was short, this could have been longer maybe a week or tested at different times of the year say 4x per year, once per quarter though that would be hard to get the same frog. Study could have also accounted for male female frogs to see if gender made them more or less bold. 
+
+
+## However there were 90 Al. zaparo frogs (any) and only 5 Am. bilinguis frogs (adult) so this was pretty unbalanced in terms of having a common amount of frog species for the test 
+
+```
+
+
+## Dot charts, box plots, etc for data 
+
+
+```{r frog charts, echo=FALSE}
+
+dotchart(behavior$SVL, xlab = "Body size in mm")
+##most frogs were smaller than the median 20mm 
+
+dotchart(behavior$cross_square, xlab = "amount of squares moved")
+dotchart(behavior$jump, xlab = "amount of jumps") 
+## frogs tended to do more behaviors early on in the time spent in arena 
+
+dotchart(behavior$climb, xlab = "time spend climbing") ##paper did not focus on this and only on terrestrial movements 
+
+boxplot(entered$EntryLatency ~ entered$TimeOfDay)
+## frogs preferred afternoon entry but a lot of outliers in morning 
+boxplot(entered$EntryLatency ~ entered$LightTmnt)
+##light treatment pretty even in terms of frogs entering
+boxplot(entered$EntryLatency ~ entered$TimeInArena)
+##after frogs entered they did not spend very long in the arena on average
+boxplot(entered$EntryLatency ~ entered$TimeClimbing)
+boxplot(entered$EntryLatency ~ entered$TimeTerrestrial)
+boxplot(entered$EntryLatency ~ entered$TimeOfDay + entered$Day)
+##more frogs entered in the afternoon than the morning 
+
+hist(entered$EntryLatency, main = "Entry", xlab = "Time in Seconds")
+## frogs entered quickly or increasingly not at all as time went on
+hist(entered$TimeInArena, xlab = "Time in seconds")
+## oh maybe the frogs spent more time in the arena on average, around 800 seconds 
+
+## https://ggplot2.tidyverse.org/reference/geom_path.html 
+
+##daylat <- entered%>% group_by(FocalFrog, Day) %>% summarise(lat = mean(EntryLatency), .groups = "drop")
+##ggplot(daylat, aes(entered$Day, group = behavior$FocalFrog)) + geom_line() + geom_point()
+##couldn't get to work 
+
+daylat <- entered %>% dplyr::group_by(FocalFrog, Day) %>% dplyr::summarise(lat = mean(EntryLatency), .groups = "drop")
+ggplot(daylat, aes(x = Day, y = lat, group = FocalFrog)) + geom_line(alpha = 0.2) + geom_point(alpha = 0.5) + geom_line(color = "darkgreen") + geom_path(linewidth = 0.2) + labs(y = "Entry latency in seconds (mean)", x = "Day")
+                                                                                                                                                
+##Crazy plot, so frogs on day one on average look like they had additional hesitancy to enter the arena on day two with some frogs quickly entering the arena 
+
+##Emma mentioned to add a mean line 
+mean <- daylat %>% dplyr::group_by(Day) %>% dplyr::summarise(lat = mean(lat))
+mean
+ggplot(daylat, aes(x = Day, y = lat, group = FocalFrog)) + geom_line(alpha = 0.2) + geom_line(data = mean, aes(group = 1), color = "red") + geom_path(linewidth = 0.2) + labs(y = "Entry latency in seconds (mean)", x = "Day")
+
+## mean average is that frogs very slightly entered on day 2 faster than day 1 
+
+
+##code from Frogpaperanalysis HW on github 
+
+numeric <- entered[, c("SVL", "EntryLatency", "jump", "climb", "cross_square", "MinsTerrestrial")]
+cor_matrix <- cor(numeric, use = "pairwise.complete.obs")
+##round decimal points 
+round(cor_matrix, 2)
+corrplot(cor_matrix, method = "circle", type = "upper", tl.col = "darkgreen")
+
+##The time it took for frogs to enter the arena has some correlation to the more time they spent exploring, climbing and jumping in the arena 
+
+```
+
+
+
+## Outliers 
+
+```{r frog outlier, echo=FALSE}
+
+?boxplot.stats
+boxplot.stats(entered$EntryLatency)$out
+##[1] 744.702 869.035 790.498 755.505 740.531 754.128 743.660 882.965 781.114 
+
+boxplot(entered$EntryLatency)$out
+
+enteredfrog <- behavior %>% dplyr::group_by(FocalFrog) %>% dplyr::summarise(trials = dplyr::n(),
+                                                                            entries = sum(entry),
+                                                                            SVL = dplyr::first(SVL),
+                                                                            .groups = "drop")
+                                                                            enteredfrog %>% dplyr::filter(entries == 0)
+##Frog number 202 never entered the arena 
+        
+```
+
+## Descriptive statistics 
+
+```{r frog stats, echo=FALSE}
+
+##https://dplyr.tidyverse.org/reference/summarise.html 
+## |> and %>% work similarly 
+
+frogs <- behavior %>% dplyr::distinct(FocalFrog, SVL, DorsalColJND, DorsalLumJND) ## one row per frog removing behavior$ before to fit below code
+
+frogs %>% dplyr::summarise(n = dplyr::n(), mean_SVL = mean(SVL), median_SVL = median(SVL), sd_SVL = sd(SVL), max_SVL = max(SVL), min_SVL = min(SVL))
+
+## n = 90 frogs
+## Mean SVL body size = 16.043 mm
+## Median SVL = 15.281
+## SD of SVL = 2.918
+## Max SVL frog = 27.031
+## Min SVL frog = 11.648 
+
+library(car)
+plot(frogs)
+scatterplotMatrix(frogs)
+boxplot(frogs)
+
+```
+
+## Effects sizes and plots 
+
+## https://easystats.github.io/effectsize/reference/cohens_d.html 
+##population estimate, standardized difference btween means of populations 
+
+
+```{r frogeffects , echo=FALSE}
+
+library(effectsize)
+
+##daylat from earlier code
+frog_lat <- daylat %>% pivot_wider(names_from = Day, values_from = lat, names_prefix = "Day")
+frog_day <- na.omit(frog_lat)
+
+##pair the frogs per day 
+cohens_d(frog_day$Day1, frog_day$Day2, paired = TRUE)
+##95% CI 
+
+interpret_cohens_d(cohens_d(frog_day$Day1, frog_day$Day2, paired = TRUE))
+
+## Cohens D is 0.03 so frogs were slighly slower to enter the arena on day 1 than day 2
+
+
+library(ggeffects)
+
+##https://strengejacke.github.io/ggeffects/ 
+
+##plot(ggpredict(behavior, terms = c("Day", "TimeOfDay")))
+## have to use a glmmTMB setup first
+
+effect_entry <- glmmTMB(entry ~ Day + TimeOfDay + LightTmnt + SVL + (1|Batch) + (1|FocalFrog), data = behavior, family = binomial)
+entry_lat <- glmmTMB(entry ~ Day + TimeOfDay + LightTmnt + SVL + (1|Batch) + (1|FocalFrog), data = entered, family = Gamma(link="log"))
+
+plot(ggpredict(effect_entry, terms = c("Day", "TimeOfDay")))
+##percentage probability of entry per day, higher on day 1 morning than day 1 afternoon, higher on day 2 morning than day 2 afternoon. Frogs more likely to enter arena in the mornings on both days
+plot(ggpredict(entry_lat, terms = c("Day", "TimeOfDay")))
+## frogs had more latency to enter the arena in the afternoons on both days 
+
+
+```
+
+
+
+## PCA/DFA/LDA/NMDS 
+
+```{r frog dimensionality reduction , echo=FALSE}
+
+##https://github.com/friendly/ggbiplot
+##https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html 
+##https://www.r-bloggers.com/2021/05/principal-component-analysis-pca-in-r/ 
+
+pca <- c("EntryLatency", "cross_square", "jump", "climb", "MinsTerrestrial", "TimeClimbing")
+pcadata <- entered[complete.cases(entered[, pca]),] ##remove NA for frogs that did not enter
+pcafrog <- prcomp(pcadata[, pca], scale = TRUE)
+summary(pcafrog)
+pcafrog$rotation
+
+
+```
+
+
+## Regression 
+
+
+```{r frog regression , echo=FALSE}
+
+## from my FrogPaperAnalysis code on Github 
+
+glm_entry <- glmmTMB(entry ~ Day + SVL + TimeOfDay + LightTmnt + (1 | FocalFrog), 
+                    family = binomial, data = behavior)
+Anova(glm_entry)
+## SVL and Time of Day are significant on the Chisquare test 
+
+summary(glm_entry)
+## SVL and time of day being in the afternoon are significant p values 
+
+
+glm_lat <- glmmTMB(EntryLatency ~ Day + SVL + TimeOfDay + LightTmnt + (1 | FocalFrog), 
+                    family = Gamma(link="log"), data = entered)
+Anova(glm_lat)
+
+##Time of day most significant for entry latency 
+
+summary(glm_lat)
+##day 2 and time of day afternoon significant. Slight significant for SVL body size of the frog 
+
+
+##Also from my past code 
+## Probabilty of entering vs body size and time of day 
+
+ggplot(behavior, aes(x = SVL, y = entry, color = TimeOfDay)) +
+  geom_point(position = position_jitter(height = 0.03), alpha = 0.4, size = 2) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial"), se = TRUE) +
+  scale_color_manual(values = c("Morning" = "yellow", "Afternoon" = "blue")) +
+  labs(
+    title = "Figure 2A: Entry Probability vs. Body Size & Time of Day",
+    x = "Body Size (SVL in mm)",
+    y = "Probability of Entering Arena (0 or 1)",
+    color = "Time of Day"
+  ) 
+
+
+residual_entry <- simulateResiduals(glm_entry, plot = TRUE)
+##no significant problems 
+
+testDispersion(glm_entry) ## pvalue 0.384
+testOutliers(glm_entry) ##no red outliers marked
+plotResiduals(glm_entry, form = behavior$Day)
+## Looks very similar agross both days with a very slight drop on day 2 
+
+residual_latency <- simulateResiduals(glm_lat, plot = TRUE)
+## no significant problems 
+
+testDispersion(glm_lat) ## pvalue 0.536
+testOutliers(glm_lat) ##outlier in the beginning - frogs that did not enter the arena 
+plotResiduals(glm_lat, form = entered$Day)
+## Again very similar across both days with a very slight drop on day 2 
+
+library(performance)
+check_collinearity(glm_entry) ##VIF all 1~ 
+check_collinearity(glm_lat) ## VIF all 1~ 
+## no issues, low correlation 
+
+```
+
+```{r frog model selection , echo=FALSE}
+
+##AIC model selection 
+
+## similar to code I worked on for FrogPaperAnalysis on Github 
+
+m1  <- glm(entry ~ 1, family = binomial, data = behavior)
+m2  <- glm(entry ~ LightTmnt, family = binomial, data = behavior)
+m3  <- glm(entry ~ SVL, family = binomial, data = behavior)
+m4  <- glm(entry ~ TimeOfDay, family = binomial, data = behavior)
+m5  <- glm(entry ~ LightTmnt * SVL, family = binomial, data = behavior)
+m6  <- glm(entry ~ LightTmnt * TimeOfDay, family = binomial, data = behavior)
+m7  <- glm(entry ~ LightTmnt * SVL * TimeOfDay, family = binomial, data = behavior)
+
+AIC(m1, m2, m3, m4, m5, m6, m7)
+
+## AIC for m7 the lowest at 279.9005 
+
+#AICc test alternate 
+library(MuMIn)
+
+a1 <- glmmTMB(entry ~ 1 + (1 | Batch) + (1|FocalFrog), family = binomial, data = behavior)
+a2 <- glmmTMB(entry ~ Day + (1| Batch) + (1|FocalFrog), family = binomial, data = behavior)
+a3 <- glmmTMB(entry ~ Day + SVL + (1|Batch) + (1|FocalFrog), family = binomial, data = behavior)
+a4 <- glmmTMB(entry ~ Day + SVL + TimeOfDay + (1|Batch) + (1|FocalFrog), family = binomial, data = behavior)
+a5 <- glmmTMB(entry ~ Day + SVL + TimeOfDay + LightTmnt + (1|Batch) + (1|FocalFrog), family = binomial, data = behavior)
+
+AICc(a1, a2, a3, a4, a5)
+
+##a5 is lowest followed closely by a4 
+
+anova(a5, a4)
+##   Df    AIC    BIC  logLik deviance  Chisq Chi Df Pr(>Chisq)  
+##a4  6 274.61 297.77 -131.31   262.61                           
+##a5  7 273.84 300.87 -129.92   259.84 2.7688      1    0.09612 .
+
+
+b1 <- glmmTMB(EntryLatency ~ 1 + (1 | Batch) + (1|FocalFrog), family = Gamma(link="log"), data = behavior)
+b2 <- glmmTMB(EntryLatency ~ Day + (1| Batch) + (1|FocalFrog), family = Gamma(link="log"), data = behavior)
+b3 <- glmmTMB(EntryLatency ~ Day + SVL + (1|Batch) + (1|FocalFrog), family = Gamma(link="log"), data = behavior)
+b4 <- glmmTMB(EntryLatency ~ Day + SVL + TimeOfDay + (1|Batch) + (1|FocalFrog), family = Gamma(link="log"), data = behavior)
+b5 <- glmmTMB(EntryLatency ~ Day + SVL + TimeOfDay + LightTmnt + (1|Batch) + (1|FocalFrog), family = Gamma(link="log"), data = behavior)
+
+AICc(b1, b2, b3, b4, b5)
+##lowest AICc is b4 followed closely by b5 
+
+anova(b4, b5)
+##   Df    AIC    BIC  logLik deviance  Chisq Chi Df Pr(>Chisq)
+##b4  7 3781.4 3807.3 -1883.7   3767.4                         
+##b5  8 3782.7 3812.3 -1883.4   3766.7 0.6664      1     0.4143
+
+
+## Looking at Day, body size SVL, Time of Day are most impactful and potentially LightTmnt in terms of frog behavior 
+
+
+```
+
+
+## The Al. zaparo frogs are more likley to enter in the morning versus the afternoon but frogs moved less in the morning than in the afternoon. Frogs overall seemed to enter the arena faster on day two than day one but overall size of frog was not attributed to boldness as stated in the original research paper. 
+
+## We used Anova, AICc and data exploration to look for behavior data between the frogs across day 1 and day 2 entry points 
+## Utilizing entering, entered latency, light treatment, jumps and squares crossed per min by frog 
+
+## We would like to have seen more frogs and more balance between the mimic and the non-mimic frog, as well as sex of frog being taken into account. Also more days and variance of "morning" / "afternoon" to see if that changed any data 
+
+
+
+```{r entry plot }
+
+##Entry latency plot from Emma
+
+ggplot(data = entered,
+aes(x = SVL, y = EntryLatency, group = TimeOfDay, colour = TimeOfDay)) +
+geom_point(aes(fill = TimeOfDay), alpha = 0.5, shape = 20, size = 1) +
+scale_color_manual(values = c("Morning" = "blue",
+"Afternoon" = "red"),
+name = "Time of Day") +
+geom_smooth(method = "lm", se = T) +
+labs(title = "Entry Latency vs. Frog Size & Time of Day", x = "Body Size (mm)",
+y = "Entry Latency (s)") +
+scale_x_continuous(limits = c(0, 30), breaks = seq(0, 30, 5)) +
+scale_y_continuous(limits = c(0, 1000), breaks = seq(0, 1000, 200)) +
+scale_fill_discrete(breaks = c("Morning", "Afternoon")) +
+geom_smooth(method = "glm", method.args = list(family = "binomial"), se = T,
+alpha = 0.5, size = 1) +
+theme_bw() +
+theme(axis.line = element_line(colour = "black"),
+      axis.title.y = element_text(size = 9, face = "bold"), axis.title.x = element_text(size = 9, face = "bold"),
+      axis.text.x = element_text(size = 8, face = "bold"),
+      axis.text.y = element_text(size = 8, face = "bold"),
+      axis.ticks.y = element_line(linewidth = 0.7),
+axis.ticks.x = element_line(linewidth = 0.7)) +
+guides(fill = "none") +
+guides(group = "none") +
+theme(legend.position = c(0.12, 0.8),
+      legend.title = element_text(size = 6, face = "bold"), 
+      legend.text = element_text(size = 6, face = "bold"),
+      legend.key = element_rect(color = NA, fill = NA))
+
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
